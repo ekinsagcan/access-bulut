@@ -1,3 +1,4 @@
 .devcontainer/windows/
 Dosyalar/*
 !Dosyalar/.gitkeep
+__pycache__/

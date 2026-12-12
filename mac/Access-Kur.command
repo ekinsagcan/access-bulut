@@ -18,10 +18,6 @@ GUEST_TOOLS_URL="https://getutm.app/downloads/utm-guest-tools-latest.iso"
 WIN_USER="Ogrenci"
 WIN_PASS="access"
 
-mkdir -p "$WORK"
-LOG="$WORK/kurulum.log"
-exec > >(tee -a "$LOG") 2>&1
-
 step() { printf '\n==> %s\n' "$*"; }
 
 dialog() {
@@ -67,8 +63,29 @@ end tell" >/dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------- 0. checks
+check_only=${DRY_RUN:-}
+case "${1:-}" in
+  "") ;;
+  --check) check_only=1; shift ;;
+  -h|--help)
+    printf 'Kullanım: bash Access-Kur.command [--check]\n'
+    exit 0 ;;
+esac
+[ "$#" -eq 0 ] || { printf 'HATA: Desteklenmeyen argüman: %s\n' "$1" >&2; exit 2; }
+
+preflight_error() {
+  printf 'HATA: %s\n' "$*" >&2
+  exit 1
+}
+
 step "Mac kontrol ediliyor"
-[ "$(uname -m)" = "arm64" ] || die "Bu Mac Intel işlemcili. Bu kurulum sadece M1/M2/M3/M4 (Apple Silicon) Mac'lerde çalışır."
+[ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ] ||
+  preflight_error "Bu kurulum yalnızca Apple Silicon Mac'lerde çalışır."
+
+case "$WORK" in
+  /*) ;;
+  *) WORK="$PWD/$WORK" ;;
+esac
 
 find_iso() {
   local d
@@ -78,15 +95,47 @@ find_iso() {
   done | head -1
 }
 
-ISO="${ACCESS_ISO:-$(find_iso)}"
+ISO="${ACCESS_ISO:-}"
+if [ -n "$ISO" ]; then
+  case "$ISO" in
+    /*) ;;
+    *) ISO="$PWD/$ISO" ;;
+  esac
+  [ -f "$ISO" ] && [ -r "$ISO" ] ||
+    preflight_error "ACCESS_ISO okunabilir bir dosya değil: $ISO"
+else
+  ISO=$(find_iso)
+fi
+
+disk_path="$WORK"
+while [ ! -d "$disk_path" ]; do
+  if [ -e "$disk_path" ] || [ -L "$disk_path" ]; then
+    preflight_error "Çalışma yolu bir dizin değil: $disk_path"
+  fi
+  disk_path="${disk_path%/*}"
+  disk_path="${disk_path:-/}"
+done
+
 need_gb=30
 [ -z "$ISO" ] && need_gb=37
-free_gb=$(df -g "$HOME" | awk 'NR==2 {print $4}')
-echo "Boş alan: ${free_gb} GB (gereken: ${need_gb} GB)"
-[ -n "${DRY_RUN:-}" ] || [ "$free_gb" -ge "$need_gb" ] || die "Mac'te yeterli boş alan yok: ${free_gb} GB boş, en az ${need_gb} GB gerekiyor. Biraz yer açıp tekrar çift tıkla."
+disk_usage=$(df -kP "$disk_path") ||
+  preflight_error "Çalışma diskindeki boş alan ölçülemedi: $disk_path"
+free_kib=$(printf '%s\n' "$disk_usage" | awk 'NR == 2 && $4 ~ /^[0-9]+$/ {print $4}')
+[ -n "$free_kib" ] || preflight_error "Çalışma diskindeki boş alan ölçülemedi: $disk_path"
+printf 'Boş alan: %s GB (gereken: %s GB)\n' "$((free_kib / 1048576))" "$need_gb"
+[ "$free_kib" -ge "$((need_gb * 1048576))" ] ||
+  preflight_error "Çalışma diskinde en az $need_gb GB boş alan gerekiyor: $disk_path"
+
+if [ -n "$check_only" ]; then
+  printf 'Çalışma dizini: %s\nWindows ISO: %s\n' "$WORK" "${ISO:-henüz seçilmedi}"
+  exit 0
+fi
+
+mkdir -p "$WORK" || preflight_error "Çalışma dizini oluşturulamadı: $WORK"
+LOG="$WORK/kurulum.log"
+exec > >(tee -a "$LOG") 2>&1
 
 # ---------------------------------------------------------------- 1. UTM
-if [ -z "${DRY_RUN:-}" ]; then
 step "UTM kontrol ediliyor"
 if [ -d /Applications/UTM.app ] || [ -d "$HOME/Applications/UTM.app" ]; then
   echo "UTM zaten kurulu."
@@ -116,7 +165,6 @@ if [ "$(utm_has_vm)" = "yes" ]; then
 Bundan sonra masaüstündeki \"Windows (Access)\" simgesiyle açabilirsin."
   exit 0
 fi
-fi # DRY_RUN
 
 # ---------------------------------------------------------------- 2. Windows ISO
 step "Windows 11 (Arm64) dosyası aranıyor"
@@ -352,7 +400,6 @@ hdiutil makehybrid -iso -joliet -default-volume-name KURULUM -o "$WORK/kurulum.i
 echo "Kurulum diski hazır: $WORK/kurulum.iso"
 
 # ---------------------------------------------------------------- 4. VM
-if [ -n "${DRY_RUN:-}" ]; then echo "DRY_RUN: sanal makine olusturulmadi"; exit 0; fi
 step "Sanal makine oluşturuluyor"
 mem_mb=$(( $(sysctl -n hw.memsize) / 1024 / 1024 / 2 ))
 [ "$mem_mb" -gt 8192 ] && mem_mb=8192
