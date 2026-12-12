@@ -54,8 +54,31 @@ Bulut yerine Windows'u kendi Mac'inde çalıştırmak istersen (saat sınırı y
 5. İndirme bitince her şey kendiliğinden devam eder: UTM'de Windows kurulur, sonra Word, Excel ve Access yüklenir (45–60 dk). Mac'i şarja tak, kapatma.
 6. Sonraki açılışlar: Mac masaüstündeki **Windows (Access)** simgesine çift tıkla.
 
+Kurulumdan önce ortamı kontrol etmek için depoyu klonladıktan sonra şunu çalıştır:
+
+```bash
+bash mac/Access-Kur.command --check
+```
+
+Bu kontrol Mac mimarisini, seçilen ISO yolunu ve kurulumun yapılacağı diskte
+yeterli alan olup olmadığını bildirir. Dosya indirmeden, klasör oluşturmadan ve
+UTM'i açmadan tamamlanır. `DRY_RUN=1` aynı kontrolü çalıştırır. Varsayılan
+çalışma dizini `~/Access-Windows`. Başka disk için `ACCESS_WORK`, indirilen ISO'yu
+doğrudan seçmek için `ACCESS_ISO` ortam değişkenini kullanabilirsin. ISO'nun
+gerçek ARM64 içeriği kurulum sırasında bağlandığında doğrulanır.
+
 Kurulum kaydı: `~/Access-Windows/kurulum.log`. Windows dosyası (İndirilenler'deki `.iso`) kurulumdan sonra **silinmemeli**; silinirse Windows yine açılır ama UTM bir uyarı gösterebilir.
 
 ---
 
 Teknik: [dockur/windows](https://github.com/dockur/windows) + GitHub Codespaces. Windows lisanssız (deneme) modda çalışır; Office lisansı okulun Microsoft 365 hesabından gelir.
+
+## Geliştirme kontrolleri
+
+```bash
+bash -n mac/Access-Kur.command
+python3 -m unittest discover -s tests -v
+```
+
+Ön kontrol testleri işletim sistemi ve disk komutlarını taklit eder. Tam UTM
+kurulumu için Apple Silicon, gerçek Windows ISO'su ve UTM gerekir.
